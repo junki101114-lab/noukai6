@@ -1,0 +1,1201 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>薩摩ライジング納会 ドリンク注文・配膳システム</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts (Inter & Noto Sans JP) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <!-- QRCode.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    @keyframes newOrderPulse {
+      0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7); border-color: #f59e0b; }
+      50% { box-shadow: 0 0 24px 6px rgba(245, 158, 11, 0.35); border-color: #fbbf24; }
+      100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); border-color: #f59e0b; }
+    }
+    .animate-new-order {
+      animation: newOrderPulse 1.5s ease-in-out 3;
+    }
+
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .print-grid {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 24px !important;
+      }
+      .qr-print-card {
+        border: 2px solid #0f172a !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        page-break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ヘッダー -->
+  <header class="no-print sticky top-0 z-40 bg-slate-900/95 backdrop-blur border-b border-slate-700/80 shadow-lg">
+    <div class="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center shadow-md">
+          <i class="fa-solid fa-baseball-bat-ball text-slate-950 text-lg"></i>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-black tracking-wide leading-tight text-white">薩摩ライジング 納会</h1>
+          <p class="text-[10px] sm:text-xs text-slate-400 leading-tight">2026.12.19 18:30 / 日本橋天丼一心</p>
+        </div>
+      </div>
+
+      <nav id="header-mode-nav" class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 w-full sm:w-auto justify-between sm:justify-start">
+        <button onclick="switchMode('kitchen')" id="tab-kitchen" class="mode-tab flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 relative">
+          <i class="fa-solid fa-beer-mug-empty"></i><span>ドリンク場</span>
+          <span id="kitchen-badge" class="hidden absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[10px] font-black px-1.5 py-0.5 rounded-full min-w-[20px] text-center shadow">0</span>
+        </button>
+        <button onclick="switchMode('admin')" id="tab-admin" class="mode-tab flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-qrcode"></i><span>QR・管理</span>
+        </button>
+      </nav>
+
+      <div class="hidden md:flex items-center gap-2 text-xs">
+        <span id="sync-status" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
+          <span class="w-2 h-2 rounded-full bg-yellow-400 animate-pulse"></span>接続中...
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <div id="toast-container" class="no-print fixed bottom-20 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[90%] max-w-sm pointer-events-none"></div>
+
+  <main class="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-4 py-4 pb-28">
+
+    <!-- 1. お客様注文画面 -->
+    <section id="view-customer" class="hidden space-y-4">
+      <div class="bg-slate-800 border border-slate-700 rounded-2xl p-3.5 sm:p-4 shadow-lg">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="customer-profile-badge" class="text-sm font-bold text-slate-200">お名前と区分を設定してください</span>
+          </div>
+          <button onclick="openProfileModal()" class="text-xs font-bold text-sky-400 hover:text-sky-300 bg-sky-500/10 px-2.5 py-1.5 rounded-lg border border-sky-500/30">
+            <i class="fa-solid fa-pen mr-1"></i>変更
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 bg-slate-900 p-1 rounded-xl">
+          <button onclick="switchCustomerTab('menu')" id="cust-tab-menu" class="py-2 rounded-lg text-sm font-bold transition bg-slate-700 text-white">
+            <i class="fa-solid fa-utensils mr-1.5"></i>ドリンクメニュー
+          </button>
+          <button onclick="switchCustomerTab('history')" id="cust-tab-history" class="py-2 rounded-lg text-sm font-bold transition text-slate-400 hover:text-white relative">
+            <i class="fa-solid fa-clock-rotate-left mr-1.5"></i>注文状況
+            <span id="my-active-count" class="hidden ml-1 bg-amber-500 text-slate-950 text-[10px] font-black px-1.5 py-0.5 rounded-full">0</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="cust-content-menu" class="space-y-4">
+        <div class="flex gap-2 overflow-x-auto pb-1 no-scrollbar" id="menu-category-filters"></div>
+        <div id="customer-menu-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+
+      <div id="cust-content-history" class="hidden space-y-3">
+        <div id="my-orders-list" class="space-y-3"></div>
+      </div>
+    </section>
+
+    <!-- 2. ドリンク場（キッチン）画面 -->
+    <section id="view-kitchen" class="hidden space-y-4">
+      <div class="bg-slate-800 border border-slate-700 rounded-2xl p-3.5 shadow-lg flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="switchKitchenTab('active')" id="kitchen-tab-active" class="px-4 py-2.5 rounded-xl text-sm font-black transition bg-amber-500 text-slate-950 shadow">
+            未完了・作成中 (<span id="count-active">0</span>)
+          </button>
+          <button onclick="switchKitchenTab('completed')" id="kitchen-tab-completed" class="px-4 py-2.5 rounded-xl text-sm font-bold transition bg-slate-700 text-slate-300 hover:bg-slate-600">
+            完了済み履歴 (<span id="count-completed">0</span>)
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="toggleSound()" id="btn-sound-toggle" class="px-3 py-2 rounded-xl text-xs font-bold border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 flex items-center gap-1.5">
+            <i class="fa-solid fa-volume-high"></i><span>通知音ON</span>
+          </button>
+          <button onclick="toggleSummaryPanel()" id="btn-summary-toggle" class="px-3 py-2 rounded-xl text-xs font-bold border border-sky-500/40 bg-sky-500/15 text-sky-300 flex items-center gap-1.5">
+            <i class="fa-solid fa-layer-group"></i><span>集計表示</span>
+          </button>
+          <button onclick="addTestOrder()" class="px-3 py-2 rounded-xl text-xs font-bold border border-slate-600 bg-slate-700/80 text-slate-300 hover:bg-slate-600 hover:text-white flex items-center gap-1.5">
+            <i class="fa-solid fa-flask"></i><span>テスト注文</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="kitchen-summary-panel" class="bg-slate-800/90 border border-sky-500/40 rounded-2xl p-4 shadow-lg">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-sm font-black text-sky-300 flex items-center gap-2">
+            <i class="fa-solid fa-calculator"></i>今すぐ作るドリンク合計（未完了・作成中）
+          </h2>
+          <span id="summary-total-cups" class="text-xs font-bold bg-sky-500/20 text-sky-200 px-2.5 py-1 rounded-full">合計 0 杯</span>
+        </div>
+        <div id="kitchen-summary-list" class="flex flex-wrap gap-2">
+          <p class="text-sm text-slate-400">現在、作成待ちのドリンクはありません。</p>
+        </div>
+      </div>
+
+      <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-3.5 shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs sm:text-sm font-black text-slate-200 flex items-center gap-2">
+            <i class="fa-solid fa-ban text-red-400"></i>ワンタップ品切れ切替（タップで在庫あり ⇔ 売り切れ）
+          </h2>
+          <span class="text-[10px] sm:text-xs text-slate-400">赤＝売り切れ中</span>
+        </div>
+        <div id="kitchen-quick-soldout" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <div id="kitchen-active-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+      <div id="kitchen-completed-grid" class="hidden grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- 3. QR・管理画面 -->
+    <section id="view-admin" class="hidden space-y-6">
+      <div class="no-print flex gap-2 bg-slate-800 p-1.5 rounded-2xl border border-slate-700 w-full sm:w-fit">
+        <button onclick="switchAdminTab('qr')" id="admin-tab-qr" class="px-4 py-2 rounded-xl text-sm font-bold bg-slate-700 text-white">
+          <i class="fa-solid fa-qrcode mr-1.5"></i>QRコード生成・印刷
+        </button>
+        <button onclick="switchAdminTab('menu')" id="admin-tab-menu" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-400 hover:text-white">
+          <i class="fa-solid fa-list-check mr-1.5"></i>メニュー・品切れ管理
+        </button>
+      </div>
+
+      <div id="admin-panel-qr" class="space-y-4">
+        <div class="no-print bg-slate-800 border border-slate-700 rounded-2xl p-4 space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1.5">本番用URL（GitHub Pagesなどの公開URL）</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="url" id="qr-base-url-input" placeholder="例：https://junki101114-lab.github.io/noukai1/" class="flex-1 min-w-[220px] bg-slate-900 border border-slate-600 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
+              <button onclick="renderQRCodes()" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-sm">
+                <i class="fa-solid fa-arrows-rotate mr-1"></i>QRを生成
+              </button>
+              <button onclick="window.print()" class="px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-sm flex items-center gap-2">
+                <i class="fa-solid fa-print"></i>印刷する
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="qr-grid" class="print-grid grid grid-cols-1 sm:grid-cols-2 max-w-2xl mx-auto gap-4"></div>
+      </div>
+
+      <div id="admin-panel-menu" class="hidden space-y-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4">
+          <h3 class="text-sm font-black text-white mb-3"><i class="fa-solid fa-circle-plus text-amber-400 mr-1.5"></i>新しいドリンクを追加</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <input type="text" id="new-menu-name" placeholder="ドリンク名（例：黒霧島ロック）" class="sm:col-span-2 bg-slate-900 border border-slate-600 rounded-xl px-3.5 py-2.5 text-sm text-white">
+            <select id="new-menu-cat" class="bg-slate-900 border border-slate-600 rounded-xl px-3.5 py-2.5 text-sm text-white">
+              <option value="アルコール">アルコール</option>
+              <option value="焼酎・梅酒">焼酎・梅酒</option>
+              <option value="ソフトドリンク">ソフトドリンク</option>
+            </select>
+            <button onclick="addMenuItem()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl px-4 py-2.5 text-sm">
+              メニューに追加
+            </button>
+          </div>
+        </div>
+        <div id="admin-menu-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- カート固定フッター -->
+  <div id="cart-bar" class="no-print hidden fixed bottom-0 left-0 right-0 z-30 bg-slate-900/95 backdrop-blur border-t border-slate-700 px-4 py-3 shadow-2xl">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-black text-lg shadow">
+          <span id="cart-total-count">0</span>
+        </div>
+        <div>
+          <p class="text-xs text-slate-400 font-bold">選択中のドリンク</p>
+          <p id="cart-preview-text" class="text-sm font-bold text-white truncate max-w-[160px] sm:max-w-xs">カートは空です</p>
+        </div>
+      </div>
+      <button onclick="openCartModal()" class="px-5 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm shadow-lg active:scale-95 transition">
+        注文内容を確認 <i class="fa-solid fa-chevron-right ml-1"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- モーダル1：プロフィール -->
+  <div id="profile-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-800 border border-slate-600 rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-black text-white"><i class="fa-solid fa-id-card text-amber-400 mr-2"></i>お名前と区分の登録</h2>
+        <button onclick="closeProfileModal()" class="text-slate-400 hover:text-white text-xl px-2">&times;</button>
+      </div>
+      <p class="text-xs text-slate-300">誤配を防ぐため、最初に一度だけご入力ください。端末に記憶されます。</p>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1">区分（3つから選択）</label>
+          <div class="grid grid-cols-3 gap-2" id="role-selector">
+            <button type="button" onclick="selectRole('スポンサー')" data-role="スポンサー" class="role-btn py-2.5 rounded-xl border text-sm font-bold transition">スポンサー</button>
+            <button type="button" onclick="selectRole('スタッフ')" data-role="スタッフ" class="role-btn py-2.5 rounded-xl border text-sm font-bold transition">スタッフ</button>
+            <button type="button" onclick="selectRole('選手')" data-role="選手" class="role-btn py-2.5 rounded-xl border text-sm font-bold transition">選手</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1">お名前（苗字など）</label>
+          <input type="text" id="input-name" placeholder="例：山下、大津" class="w-full bg-slate-900 border border-slate-600 rounded-xl px-3.5 py-3 text-base text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none">
+        </div>
+      </div>
+
+      <button onclick="saveProfile()" class="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base shadow-lg transition">
+        この内容で決定する
+      </button>
+    </div>
+  </div>
+
+  <!-- モーダル2：ドリンク詳細 -->
+  <div id="item-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-800 border border-slate-600 rounded-t-3xl sm:rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between">
+        <div>
+          <span id="item-modal-cat" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-700 text-slate-300"></span>
+          <h3 id="item-modal-name" class="text-xl font-black text-white mt-1"></h3>
+        </div>
+        <button onclick="closeItemModal()" class="text-slate-400 hover:text-white text-2xl px-2">&times;</button>
+      </div>
+
+      <div id="item-modal-options-wrap">
+        <label class="block text-xs font-bold text-slate-300 mb-2">割り方・カスタマイズ（任意）</label>
+        <div id="item-modal-options" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-300 mb-1">メモ（例：氷少なめ、泡少なめ、グラス冷やしめ）</label>
+        <input type="text" id="item-modal-note" placeholder="必要であれば入力" class="w-full bg-slate-900 border border-slate-600 rounded-xl px-3.5 py-2.5 text-sm text-white">
+      </div>
+
+      <div class="flex items-center justify-between bg-slate-900 rounded-xl p-3 border border-slate-700">
+        <span class="text-sm font-bold text-slate-300">杯数</span>
+        <div class="flex items-center gap-4">
+          <button onclick="changeModalQty(-1)" class="w-10 h-10 rounded-full bg-slate-700 hover:bg-slate-600 text-white font-black text-xl">-</button>
+          <span id="item-modal-qty" class="text-2xl font-black text-amber-400 w-8 text-center">1</span>
+          <button onclick="changeModalQty(1)" class="w-10 h-10 rounded-full bg-slate-700 hover:bg-slate-600 text-white font-black text-xl">+</button>
+        </div>
+      </div>
+
+      <button onclick="addToCartFromModal()" class="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base shadow-lg transition">
+        カートに追加する
+      </button>
+    </div>
+  </div>
+
+  <!-- モーダル3：カート確認 -->
+  <div id="cart-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-800 border border-slate-600 rounded-t-3xl sm:rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-black text-white">注文内容の確認</h3>
+          <p id="cart-dest-label" class="text-xs font-bold text-amber-400 mt-0.5"></p>
+        </div>
+        <button onclick="closeCartModal()" class="text-slate-400 hover:text-white text-2xl px-2">&times;</button>
+      </div>
+      <div id="cart-items-list" class="space-y-2 overflow-y-auto flex-1 pr-1"></div>
+      <button id="btn-submit-order" onclick="submitOrder()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-base shadow-lg transition">
+        この内容で注文を送信する
+      </button>
+    </div>
+  </div>
+
+  <!-- モーダル4：生ビール1杯制限 -->
+  <div id="beer-limit-modal" class="hidden fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-800 border-2 border-amber-500 rounded-2xl w-full max-w-sm p-6 shadow-2xl text-center space-y-4">
+      <div class="w-16 h-16 mx-auto rounded-full bg-amber-500/20 border border-amber-500/50 flex items-center justify-center text-amber-400 text-3xl">
+        <i class="fa-solid fa-beer-mug-empty"></i>
+      </div>
+      <div class="space-y-1.5">
+        <h3 class="text-xl font-black text-white">生ビールは<br>お一人様1杯までです</h3>
+        <p id="beer-limit-message" class="text-sm text-slate-300 leading-relaxed">既に生ビールをご注文済みのため、2杯目の注文はできません。</p>
+      </div>
+      <button onclick="closeBeerLimitModal()" class="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base shadow-lg transition">
+        わかりました
+      </button>
+    </div>
+  </div>
+
+  <!-- アプリ本体ロジック（完全無料・登録不要 ntfy.sh リアルタイム同期） -->
+  <script>
+    const NTFY_TOPIC = 'satsuma-rising-noukai-2026-junki101114';
+    const NTFY_URL = `https://ntfy.sh/${NTFY_TOPIC}`;
+
+    const DEFAULT_MENU = [
+      { id: 'beer_draft', name: '生ビール', category: 'アルコール', options: ['通常', '泡少なめ'], soldOut: false, limitOnePerPerson: true },
+      { id: 'highball', name: 'ハイボール', category: 'アルコール', options: ['通常', '濃ゆめ', '氷少なめ'], soldOut: false },
+      { id: 'shochu', name: '焼酎', category: 'アルコール', options: ['ロック', '水割り', 'お湯割り', 'ソーダ割り'], soldOut: false },
+      { id: 'nihonshu', name: '日本酒', category: 'アルコール', options: ['冷や', '常温', '熱燗'], soldOut: false },
+      { id: 'lemon_sour', name: 'レモンサワー', category: 'アルコール', options: ['通常', '濃ゆめ', '氷少なめ'], soldOut: false },
+      { id: 'grapefruit_sour', name: 'グレープフルーツサワー', category: 'アルコール', options: ['通常', '濃ゆめ', '氷少なめ'], soldOut: false },
+      { id: 'red_wine', name: '赤ワイン', category: 'アルコール', options: ['通常', '氷入り'], soldOut: false },
+      { id: 'white_wine', name: '白ワイン', category: 'アルコール', options: ['通常', '氷入り'], soldOut: false },
+      { id: 'pink_grapefruit', name: 'ピンクグレープ', category: 'ソフトドリンク', options: ['通常', '氷少なめ', '氷なし'], soldOut: false },
+      { id: 'orange_juice', name: 'オレンジ', category: 'ソフトドリンク', options: ['通常', '氷少なめ', '氷なし'], soldOut: false },
+      { id: 'oolong_tea', name: 'ウーロン茶', category: 'ソフトドリンク', options: ['通常', '氷少なめ', '氷なし'], soldOut: false }
+    ];
+
+    const ROLE_STYLES = {
+      'スポンサー': { badge: 'bg-amber-500 text-slate-950 border-amber-300', cardBorder: 'border-amber-500/70', btnActive: 'bg-amber-500 text-slate-950 border-amber-400', suffix: '様' },
+      'スタッフ': { badge: 'bg-sky-500 text-white border-sky-300', cardBorder: 'border-sky-500/70', btnActive: 'bg-sky-500 text-white border-sky-400', suffix: 'さん' },
+      '選手': { badge: 'bg-emerald-500 text-slate-950 border-emerald-300', cardBorder: 'border-emerald-500/70', btnActive: 'bg-emerald-500 text-slate-950 border-emerald-400', suffix: '' }
+    };
+
+    let currentMode = 'customer';
+    let currentCustomerTab = 'menu';
+    let currentKitchenTab = 'active';
+    let currentAdminTab = 'qr';
+    let selectedCategory = 'すべて';
+    let soundEnabled = true;
+    let showSummary = true;
+
+    let menuItems = [...DEFAULT_MENU];
+    let orders = [];
+    let cart = [];
+
+    let profile = {
+      role: '選手',
+      name: '',
+      clientId: 'cli_' + Math.random().toString(36).slice(2, 10)
+    };
+
+    let activeModalItem = null;
+    let activeModalOption = '';
+    let activeModalQty = 1;
+    let tempSelectedRole = '選手';
+    let eventSource = null;
+
+    function normalizeName(name) {
+      return (name || '').replace(/\s+/g, '').replace(/(さん|様|君|ちゃん|氏|殿)$/g, '').toLowerCase();
+    }
+
+    function hasAlreadyOrderedDraftBeer(targetName) {
+      const norm = normalizeName(targetName);
+      if (!norm) return false;
+      return orders.some(o => normalizeName(o.name) === norm && (o.items || []).some(it => it.name === '生ビール'));
+    }
+
+    function hasDraftBeerInCart() {
+      return cart.some(c => c.name === '生ビール');
+    }
+
+    function showBeerLimitModal(msg) {
+      document.getElementById('beer-limit-message').textContent = msg || '生ビールはお一人様1杯までとなっております。他のドリンクをご注文ください。';
+      document.getElementById('beer-limit-modal').classList.remove('hidden');
+    }
+
+    function closeBeerLimitModal() {
+      document.getElementById('beer-limit-modal').classList.add('hidden');
+    }
+
+    // === ntfy.sh へイベント送信（no-corsでCORSエラーを完全回避） ===
+    async function broadcastEvent(payload) {
+      await fetch(NTFY_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        body: JSON.stringify(payload)
+      });
+    }
+
+    // === 受信イベントを状態に反映 ===
+    function applyEvent(payload, isLive = false) {
+      if (!payload || !payload.type) return;
+
+      if (payload.type === 'new_order' && payload.order) {
+        const exists = orders.some(o => o.id === payload.order.id);
+        if (!exists) {
+          const orderObj = { ...payload.order, _isNew: isLive };
+          orders.push(orderObj);
+          orders.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+          if (isLive) {
+            playNotificationSound();
+            if (currentMode === 'kitchen') {
+              showToast('新しいドリンク注文が入りました！', 'warning');
+            }
+          }
+        }
+      } else if (payload.type === 'update_status') {
+        const target = orders.find(o => o.id === payload.orderId);
+        if (target) {
+          target.status = payload.status;
+          target._isNew = false;
+          if (payload.status === 'completed') target.completedAt = payload.completedAt || Date.now();
+        }
+      } else if (payload.type === 'toggle_soldout') {
+        const item = menuItems.find(m => m.id === payload.id);
+        if (item) item.soldOut = payload.soldOut;
+      } else if (payload.type === 'add_menu' && payload.item) {
+        if (!menuItems.some(m => m.id === payload.item.id)) {
+          menuItems.push(payload.item);
+        }
+      } else if (payload.type === 'delete_menu') {
+        menuItems = menuItems.filter(m => m.id !== payload.id);
+      }
+
+      renderAll();
+    }
+
+    // === リアルタイム受信開始（登録不要・無料） ===
+    function connectRealtime() {
+      const statusEl = document.getElementById('sync-status');
+
+      fetch(`${NTFY_URL}/json?since=12h&poll=1`)
+        .then(r => r.text())
+        .then(text => {
+          text.split('\n').filter(Boolean).forEach(line => {
+            try {
+              const row = JSON.parse(line);
+              if (row.event === 'message' && row.message) {
+                applyEvent(JSON.parse(row.message), false);
+              }
+            } catch (e) {}
+          });
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (eventSource) eventSource.close();
+          eventSource = new EventSource(`${NTFY_URL}/sse`);
+          eventSource.onopen = () => {
+            if (statusEl) {
+              statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span>リアルタイム同期中`;
+            }
+          };
+          eventSource.onmessage = (ev) => {
+            try {
+              const row = JSON.parse(ev.data);
+              if (row.event === 'message' && row.message) {
+                applyEvent(JSON.parse(row.message), true);
+              }
+            } catch (e) {}
+          };
+          eventSource.onerror = () => {
+            if (statusEl) {
+              statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>再接続中...`;
+            }
+          };
+        });
+    }
+
+    // === 初期化 ===
+    function init() {
+      try {
+        const saved = sessionStorage.getItem('sr_nomikai_profile');
+        if (saved) profile = { ...profile, ...JSON.parse(saved) };
+      } catch (e) {}
+
+      const params = new URLSearchParams(window.location.search);
+      const urlMode = params.get('mode');
+      const navEl = document.getElementById('header-mode-nav');
+      if (navEl && urlMode !== 'kitchen' && urlMode !== 'admin') {
+        navEl.classList.add('hidden');
+      }
+
+      if (urlMode === 'kitchen' || urlMode === 'admin') {
+        switchMode(urlMode);
+      } else {
+        switchMode('customer');
+        if (!profile.name) openProfileModal();
+      }
+
+      connectRealtime();
+
+      setInterval(() => {
+        if (currentMode === 'kitchen') renderKitchenOrders();
+        if (currentMode === 'customer' && currentCustomerTab === 'history') renderMyOrders();
+      }, 15000);
+    }
+
+    function playNotificationSound() {
+      if (!soundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+
+        const osc1 = ctx.createOscillator();
+        const gain1 = ctx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(880, now);
+        gain1.gain.setValueAtTime(0.25, now);
+        gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+        osc1.connect(gain1);
+        gain1.connect(ctx.destination);
+        osc1.start(now);
+        osc1.stop(now + 0.2);
+
+        const osc2 = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(1318.5, now + 0.12);
+        gain2.gain.setValueAtTime(0.28, now + 0.12);
+        gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+        osc2.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc2.start(now + 0.12);
+        osc2.stop(now + 0.45);
+      } catch (e) {}
+    }
+
+    function showToast(msg, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-500 text-slate-950 border-emerald-300',
+        warning: 'bg-amber-500 text-slate-950 border-amber-300',
+        error: 'bg-red-500 text-white border-red-300'
+      };
+      el.className = `px-4 py-3 rounded-xl border font-bold text-sm shadow-xl text-center transition-all duration-300 ${colors[type] || colors.success}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    function getElapsedInfo(ts) {
+      const diffMin = Math.floor((Date.now() - (ts || Date.now())) / 60000);
+      if (diffMin < 1) return { text: 'たった今', urgent: false };
+      if (diffMin < 3) return { text: `${diffMin}分前`, urgent: false };
+      return { text: `${diffMin}分経過`, urgent: true };
+    }
+
+    function switchMode(mode) {
+      currentMode = mode;
+      ['customer', 'kitchen', 'admin'].forEach((m) => {
+        document.getElementById(`view-${m}`).classList.toggle('hidden', m !== mode);
+        const tab = document.getElementById(`tab-${m}`);
+        if (!tab) return;
+        tab.className = m === mode
+          ? 'mode-tab flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs sm:text-sm font-black transition flex items-center justify-center gap-1.5 bg-amber-500 text-slate-950 shadow relative'
+          : 'mode-tab flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 text-slate-300 hover:text-white relative';
+      });
+      document.getElementById('cart-bar').classList.toggle('hidden', mode !== 'customer' || cart.length === 0);
+      renderAll();
+    }
+
+    function switchCustomerTab(tab) {
+      currentCustomerTab = tab;
+      document.getElementById('cust-content-menu').classList.toggle('hidden', tab !== 'menu');
+      document.getElementById('cust-content-history').classList.toggle('hidden', tab !== 'history');
+      document.getElementById('cust-tab-menu').className = tab === 'menu' ? 'py-2 rounded-lg text-sm font-bold transition bg-slate-700 text-white' : 'py-2 rounded-lg text-sm font-bold transition text-slate-400 hover:text-white';
+      document.getElementById('cust-tab-history').className = tab === 'history' ? 'py-2 rounded-lg text-sm font-bold transition bg-slate-700 text-white relative' : 'py-2 rounded-lg text-sm font-bold transition text-slate-400 hover:text-white relative';
+      if (tab === 'history') renderMyOrders();
+    }
+
+    function switchKitchenTab(tab) {
+      currentKitchenTab = tab;
+      document.getElementById('kitchen-active-grid').classList.toggle('hidden', tab !== 'active');
+      document.getElementById('kitchen-completed-grid').classList.toggle('hidden', tab !== 'completed');
+      document.getElementById('kitchen-tab-active').className = tab === 'active' ? 'px-4 py-2.5 rounded-xl text-sm font-black transition bg-amber-500 text-slate-950 shadow' : 'px-4 py-2.5 rounded-xl text-sm font-bold transition bg-slate-700 text-slate-300 hover:bg-slate-600';
+      document.getElementById('kitchen-tab-completed').className = tab === 'completed' ? 'px-4 py-2.5 rounded-xl text-sm font-black transition bg-emerald-500 text-slate-950 shadow' : 'px-4 py-2.5 rounded-xl text-sm font-bold transition bg-slate-700 text-slate-300 hover:bg-slate-600';
+    }
+
+    function switchAdminTab(tab) {
+      currentAdminTab = tab;
+      document.getElementById('admin-panel-qr').classList.toggle('hidden', tab !== 'qr');
+      document.getElementById('admin-panel-menu').classList.toggle('hidden', tab !== 'menu');
+      document.getElementById('admin-tab-qr').className = tab === 'qr' ? 'px-4 py-2 rounded-xl text-sm font-bold bg-slate-700 text-white' : 'px-4 py-2 rounded-xl text-sm font-bold text-slate-400 hover:text-white';
+      document.getElementById('admin-tab-menu').className = tab === 'menu' ? 'px-4 py-2 rounded-xl text-sm font-bold bg-slate-700 text-white' : 'px-4 py-2 rounded-xl text-sm font-bold text-slate-400 hover:text-white';
+      if (tab === 'qr') renderQRCodes();
+      if (tab === 'menu') renderAdminMenu();
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById('btn-sound-toggle');
+      if (soundEnabled) {
+        btn.className = 'px-3 py-2 rounded-xl text-xs font-bold border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 flex items-center gap-1.5';
+        btn.innerHTML = `<i class="fa-solid fa-volume-high"></i><span>通知音ON</span>`;
+        playNotificationSound();
+      } else {
+        btn.className = 'px-3 py-2 rounded-xl text-xs font-bold border border-slate-600 bg-slate-700 text-slate-400 flex items-center gap-1.5';
+        btn.innerHTML = `<i class="fa-solid fa-volume-xmark"></i><span>通知音OFF</span>`;
+      }
+    }
+
+    function toggleSummaryPanel() {
+      showSummary = !showSummary;
+      document.getElementById('kitchen-summary-panel').classList.toggle('hidden', !showSummary);
+    }
+
+    function renderAll() {
+      updateProfileUI();
+      updateKitchenBadge();
+      renderCustomerMenu();
+      renderMyOrders();
+      renderKitchenOrders();
+      if (currentMode === 'admin') {
+        renderQRCodes();
+        renderAdminMenu();
+      }
+    }
+
+    function updateProfileUI() {
+      const badgeEl = document.getElementById('customer-profile-badge');
+      if (profile.name) {
+        const st = ROLE_STYLES[profile.role] || ROLE_STYLES['選手'];
+        badgeEl.innerHTML = `<span class="px-2.5 py-0.5 rounded-full text-xs font-black border mr-1.5 ${st.badge}">${profile.role}</span>${profile.name}${st.suffix}`;
+      } else {
+        badgeEl.textContent = 'お名前と区分を設定してください';
+      }
+    }
+
+    function updateKitchenBadge() {
+      const activeCount = orders.filter(o => o.status !== 'completed').length;
+      const badge = document.getElementById('kitchen-badge');
+      badge.textContent = activeCount;
+      badge.classList.toggle('hidden', activeCount === 0);
+    }
+
+    function openProfileModal() {
+      tempSelectedRole = ROLE_STYLES[profile.role] ? profile.role : '選手';
+      document.getElementById('input-name').value = profile.name || '';
+      updateRoleButtons();
+      document.getElementById('profile-modal').classList.remove('hidden');
+    }
+
+    function closeProfileModal() {
+      document.getElementById('profile-modal').classList.add('hidden');
+    }
+
+    function selectRole(role) {
+      tempSelectedRole = role;
+      updateRoleButtons();
+    }
+
+    function updateRoleButtons() {
+      document.querySelectorAll('.role-btn').forEach(btn => {
+        const r = btn.dataset.role;
+        btn.className = r === tempSelectedRole
+          ? `role-btn py-2.5 rounded-xl border text-sm font-black transition ${ROLE_STYLES[r].btnActive}`
+          : 'role-btn py-2.5 rounded-xl border border-slate-600 bg-slate-900 text-slate-300 text-sm font-bold transition hover:bg-slate-700';
+      });
+    }
+
+    function saveProfile() {
+      const name = document.getElementById('input-name').value.trim();
+      if (!name) {
+        showToast('お名前を入力してください', 'warning');
+        return;
+      }
+      profile.role = tempSelectedRole;
+      profile.name = name;
+      try { sessionStorage.setItem('sr_nomikai_profile', JSON.stringify(profile)); } catch (e) {}
+      updateProfileUI();
+      closeProfileModal();
+      showToast('お名前と区分を登録しました！');
+    }
+
+    function renderCustomerMenu() {
+      const categories = ['すべて', ...new Set(menuItems.map(m => m.category))];
+      document.getElementById('menu-category-filters').innerHTML = categories.map(cat => `
+        <button onclick="selectCategory('${cat}')" class="whitespace-nowrap px-4 py-2 rounded-full text-xs font-bold border transition ${selectedCategory === cat ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'}">
+          ${cat}
+        </button>
+      `).join('');
+
+      const filtered = selectedCategory === 'すべて' ? menuItems : menuItems.filter(m => m.category === selectedCategory);
+      document.getElementById('customer-menu-grid').innerHTML = filtered.map(item => `
+        <button onclick="openItemModal('${item.id}')" ${item.soldOut ? 'disabled' : ''} class="text-left p-4 rounded-2xl border transition shadow-md flex items-center justify-between gap-3 ${item.soldOut ? 'bg-slate-900/60 border-slate-800 opacity-50 cursor-not-allowed' : 'bg-slate-800 border-slate-700 hover:border-amber-400/70 active:scale-[0.98]'}">
+          <div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-700 text-slate-300">${item.category}</span>
+              ${item.name === '生ビール' ? `<span class="text-[10px] font-black px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">お一人様1杯まで</span>` : ''}
+            </div>
+            <h3 class="text-lg font-black text-white mt-1 ${item.soldOut ? 'line-through text-slate-500' : ''}">${item.name}</h3>
+            ${item.options && item.options.length ? `<p class="text-[11px] text-slate-400 mt-0.5">${item.options.join(' / ')}</p>` : ''}
+          </div>
+          ${item.soldOut
+            ? `<span class="px-2.5 py-1 rounded-lg bg-red-500/20 text-red-400 border border-red-500/40 text-xs font-black whitespace-nowrap">品切れ</span>`
+            : `<span class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0"><i class="fa-solid fa-plus"></i></span>`
+          }
+        </button>
+      `).join('');
+    }
+
+    function selectCategory(cat) {
+      selectedCategory = cat;
+      renderCustomerMenu();
+    }
+
+    function openItemModal(id) {
+      const item = menuItems.find(m => m.id === id);
+      if (!item || item.soldOut) return;
+
+      if (item.name === '生ビール') {
+        if (!profile.name) {
+          openProfileModal();
+          showToast('生ビールのご注文前にお名前をご登録ください', 'warning');
+          return;
+        }
+        if (hasAlreadyOrderedDraftBeer(profile.name) || hasDraftBeerInCart()) {
+          showBeerLimitModal(`${profile.name}さんは既に生ビールをご注文済み（またはカートに入っています）。生ビールはお一人様1杯までです！`);
+          return;
+        }
+      }
+
+      activeModalItem = item;
+      activeModalQty = 1;
+      activeModalOption = (item.options && item.options[0]) || '';
+
+      document.getElementById('item-modal-cat').textContent = item.category;
+      document.getElementById('item-modal-name').textContent = item.name;
+      document.getElementById('item-modal-qty').textContent = '1';
+      document.getElementById('item-modal-note').value = '';
+
+      const optWrap = document.getElementById('item-modal-options-wrap');
+      if (item.options && item.options.length > 0) {
+        optWrap.classList.remove('hidden');
+        renderModalOptions();
+      } else {
+        optWrap.classList.add('hidden');
+      }
+
+      document.getElementById('item-modal').classList.remove('hidden');
+    }
+
+    function renderModalOptions() {
+      document.getElementById('item-modal-options').innerHTML = (activeModalItem.options || []).map(opt => `
+        <button onclick="selectModalOption('${opt}')" class="px-3.5 py-2 rounded-xl text-sm font-bold border transition ${activeModalOption === opt ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-slate-900 text-slate-300 border-slate-600'}">
+          ${opt}
+        </button>
+      `).join('');
+    }
+
+    function selectModalOption(opt) {
+      activeModalOption = opt;
+      renderModalOptions();
+    }
+
+    function changeModalQty(delta) {
+      const maxQty = activeModalItem && activeModalItem.name === '生ビール' ? 1 : 10;
+      const next = activeModalQty + delta;
+      if (activeModalItem && activeModalItem.name === '生ビール' && next > 1) {
+        showBeerLimitModal('生ビールはお一人様1杯までです！');
+        return;
+      }
+      activeModalQty = Math.max(1, Math.min(maxQty, next));
+      document.getElementById('item-modal-qty').textContent = activeModalQty;
+    }
+
+    function closeItemModal() {
+      document.getElementById('item-modal').classList.add('hidden');
+    }
+
+    function addToCartFromModal() {
+      if (!activeModalItem) return;
+      if (activeModalItem.name === '生ビール' && (hasAlreadyOrderedDraftBeer(profile.name) || hasDraftBeerInCart() || activeModalQty > 1)) {
+        closeItemModal();
+        showBeerLimitModal('生ビールはお一人様1杯までです！');
+        return;
+      }
+      const note = document.getElementById('item-modal-note').value.trim();
+      cart.push({
+        id: 'c_' + Date.now() + Math.random().toString(36).slice(2, 5),
+        name: activeModalItem.name,
+        option: activeModalOption && activeModalOption !== '通常' ? activeModalOption : '',
+        note,
+        qty: activeModalQty
+      });
+      closeItemModal();
+      updateCartBar();
+      showToast(`${activeModalItem.name} ×${activeModalQty} をカートに追加しました`);
+    }
+
+    function updateCartBar() {
+      const total = cart.reduce((s, c) => s + c.qty, 0);
+      document.getElementById('cart-total-count').textContent = total;
+      document.getElementById('cart-preview-text').textContent = cart.map(c => `${c.name}×${c.qty}`).join(', ') || 'カートは空です';
+      document.getElementById('cart-bar').classList.toggle('hidden', currentMode !== 'customer' || total === 0);
+    }
+
+    function openCartModal() {
+      if (!profile.name) {
+        openProfileModal();
+        return;
+      }
+      renderCartItems();
+      const st = ROLE_STYLES[profile.role] || ROLE_STYLES['選手'];
+      document.getElementById('cart-dest-label').textContent = `${profile.role}：${profile.name}${st.suffix}`;
+      document.getElementById('cart-modal').classList.remove('hidden');
+    }
+
+    function closeCartModal() {
+      document.getElementById('cart-modal').classList.add('hidden');
+    }
+
+    function renderCartItems() {
+      const listEl = document.getElementById('cart-items-list');
+      if (cart.length === 0) {
+        listEl.innerHTML = `<p class="text-center text-slate-400 py-8">カートは空です</p>`;
+        return;
+      }
+      listEl.innerHTML = cart.map((c, idx) => `
+        <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 flex items-center justify-between gap-2">
+          <div>
+            <p class="font-bold text-white text-base">${c.name} <span class="text-amber-400 font-black">×${c.qty}</span></p>
+            ${(c.option || c.note) ? `<p class="text-xs text-slate-300 mt-0.5">${[c.option, c.note].filter(Boolean).join(' / ')}</p>` : ''}
+          </div>
+          <button onclick="removeCartItem(${idx})" class="text-red-400 hover:text-red-300 p-2">
+            <i class="fa-solid fa-trash"></i>
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function removeCartItem(idx) {
+      cart.splice(idx, 1);
+      renderCartItems();
+      updateCartBar();
+      if (cart.length === 0) closeCartModal();
+    }
+
+    async function submitOrder() {
+      if (cart.length === 0) return;
+
+      const draftQtyInCart = cart.filter(c => c.name === '生ビール').reduce((s, c) => s + c.qty, 0);
+      if (draftQtyInCart > 0 && (draftQtyInCart > 1 || hasAlreadyOrderedDraftBeer(profile.name))) {
+        closeCartModal();
+        showBeerLimitModal(`${profile.name}さんは既に生ビールを注文済みのため、この注文は送信できません。生ビールはお一人様1杯までです！`);
+        return;
+      }
+
+      const btn = document.getElementById('btn-submit-order');
+      btn.disabled = true;
+      btn.textContent = '送信中...';
+
+      const newOrder = {
+        id: 'ord_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        role: profile.role,
+        name: profile.name,
+        clientId: profile.clientId,
+        items: [...cart],
+        status: 'pending',
+        createdAt: Date.now()
+      };
+
+      try {
+        await broadcastEvent({ type: 'new_order', order: newOrder });
+        applyEvent({ type: 'new_order', order: newOrder }, false);
+        cart = [];
+        updateCartBar();
+        closeCartModal();
+        switchCustomerTab('history');
+        showToast('注文をドリンク場へ送信しました！');
+      } catch (e) {
+        showToast('送信エラー: ' + (e.message || '通信を確認してください'), 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'この内容で注文を送信する';
+      }
+    }
+
+    function renderMyOrders() {
+      const normMe = normalizeName(profile.name);
+      const myOrders = orders
+        .filter(o => o.clientId === profile.clientId || (normMe && normalizeName(o.name) === normMe))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      const activeCount = myOrders.filter(o => o.status !== 'completed').length;
+      const badge = document.getElementById('my-active-count');
+      badge.textContent = activeCount;
+      badge.classList.toggle('hidden', activeCount === 0);
+
+      const listEl = document.getElementById('my-orders-list');
+      if (myOrders.length === 0) {
+        listEl.innerHTML = `<div class="bg-slate-800 border border-slate-700 rounded-2xl p-8 text-center text-slate-400">まだ注文履歴がありません</div>`;
+        return;
+      }
+
+      listEl.innerHTML = myOrders.map(o => {
+        const statusMap = {
+          pending: { label: '注文受付済（順番待ち）', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+          making: { label: 'ただいま作成中！', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+          completed: { label: '配膳完了', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' }
+        };
+        const st = statusMap[o.status] || statusMap.pending;
+        const elapsed = getElapsedInfo(o.createdAt);
+        return `
+          <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2.5 py-1 rounded-full text-xs font-black border ${st.cls}">${st.label}</span>
+              <span class="text-xs text-slate-400">${elapsed.text}</span>
+            </div>
+            <div class="space-y-1">
+              ${(o.items || []).map(it => `
+                <div class="flex items-baseline justify-between text-white">
+                  <span class="font-bold text-base">${it.name} ${(it.option || it.note) ? `<span class="text-xs font-normal text-slate-300">(${[it.option, it.note].filter(Boolean).join(' / ')})</span>` : ''}</span>
+                  <span class="font-black text-amber-400">×${it.qty}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderKitchenQuickSoldOut() {
+      const wrap = document.getElementById('kitchen-quick-soldout');
+      if (!wrap) return;
+      wrap.innerHTML = menuItems.map(item => `
+        <button onclick="toggleSoldOut('${item.id}')" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-black border transition active:scale-95 flex items-center gap-1.5 ${item.soldOut ? 'bg-red-600 text-white border-red-400 shadow-inner' : 'bg-slate-900 text-slate-200 border-slate-600 hover:border-emerald-400'}">
+          <i class="fa-solid ${item.soldOut ? 'fa-ban' : 'fa-check text-emerald-400'}"></i>
+          <span class="${item.soldOut ? 'line-through' : ''}">${item.name}</span>
+          ${item.soldOut ? `<span class="text-[10px] bg-black/30 px-1.5 py-0.5 rounded">切</span>` : ''}
+        </button>
+      `).join('');
+    }
+
+    function renderKitchenOrders() {
+      renderKitchenQuickSoldOut();
+      const activeOrders = orders.filter(o => o.status !== 'completed');
+      const completedOrders = orders.filter(o => o.status === 'completed').sort((a, b) => (b.completedAt || b.createdAt || 0) - (a.completedAt || a.createdAt || 0));
+
+      document.getElementById('count-active').textContent = activeOrders.length;
+      document.getElementById('count-completed').textContent = completedOrders.length;
+
+      const summaryMap = {};
+      let totalCups = 0;
+      activeOrders.forEach(o => {
+        (o.items || []).forEach(it => {
+          const key = it.option ? `${it.name}（${it.option}）` : it.name;
+          summaryMap[key] = (summaryMap[key] || 0) + it.qty;
+          totalCups += it.qty;
+        });
+      });
+
+      document.getElementById('summary-total-cups').textContent = `合計 ${totalCups} 杯`;
+      const summaryEl = document.getElementById('kitchen-summary-list');
+      const summaryEntries = Object.entries(summaryMap).sort((a, b) => b[1] - a[1]);
+      summaryEl.innerHTML = summaryEntries.length === 0
+        ? `<p class="text-sm text-slate-400">現在、作成待ちのドリンクはありません。</p>`
+        : summaryEntries.map(([name, qty]) => `
+            <div class="bg-slate-900 border border-sky-500/40 rounded-xl px-3.5 py-2 flex items-center gap-2">
+              <span class="font-bold text-white text-sm sm:text-base">${name}</span>
+              <span class="bg-sky-500 text-slate-950 font-black px-2 py-0.5 rounded-lg text-sm">×${qty}</span>
+            </div>
+          `).join('');
+
+      const activeGrid = document.getElementById('kitchen-active-grid');
+      activeGrid.innerHTML = activeOrders.length === 0
+        ? `
+          <div class="col-span-full bg-slate-800/60 border border-slate-700 border-dashed rounded-2xl p-12 text-center">
+            <i class="fa-solid fa-champagne-glasses text-4xl text-slate-600 mb-3"></i>
+            <p class="text-lg font-bold text-slate-300">すべての注文を捌き切りました！</p>
+            <p class="text-sm text-slate-500 mt-1">新しい注文が入ると、ピコン！と音でお知らせします。</p>
+          </div>
+        `
+        : activeOrders.map(o => renderKitchenCard(o, false)).join('');
+
+      const completedGrid = document.getElementById('kitchen-completed-grid');
+      completedGrid.innerHTML = completedOrders.length === 0
+        ? `<div class="col-span-full text-center text-slate-400 py-10">完了済みの注文はまだありません。</div>`
+        : completedOrders.slice(0, 30).map(o => renderKitchenCard(o, true)).join('');
+    }
+
+    function renderKitchenCard(o, isDone) {
+      const st = ROLE_STYLES[o.role] || ROLE_STYLES['選手'];
+      const elapsed = getElapsedInfo(o.createdAt);
+      const isMaking = o.status === 'making';
+      const newClass = o._isNew ? 'animate-new-order' : '';
+
+      return `
+        <div class="bg-slate-800 border-2 rounded-2xl p-4 shadow-xl flex flex-col justify-between gap-4 transition ${isDone ? 'border-slate-700 opacity-80' : (isMaking ? 'border-sky-400 bg-slate-800/95' : st.cardBorder)} ${newClass}">
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-3 py-1 rounded-xl text-xs font-black border ${st.badge}">${o.role}</span>
+                <span class="text-2xl font-black text-white leading-none">${o.name}${st.suffix}</span>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg text-xs font-black shrink-0 ${!isDone && elapsed.urgent ? 'bg-red-500 text-white animate-pulse' : 'bg-slate-900 text-slate-300'}">
+                <i class="fa-regular fa-clock mr-1"></i>${elapsed.text}
+              </span>
+            </div>
+            ${isMaking ? `<div class="inline-block text-xs font-black px-2.5 py-0.5 rounded bg-sky-500 text-slate-950">ただいま作成中</div>` : ''}
+
+            <div class="bg-slate-900/90 rounded-xl p-3 border border-slate-700/80 space-y-2">
+              ${(o.items || []).map(it => `
+                <div class="flex items-start justify-between gap-2 border-b border-slate-800 last:border-0 pb-1.5 last:pb-0">
+                  <div>
+                    <p class="text-lg font-black text-white leading-snug">${it.name}</p>
+                    ${(it.option || it.note) ? `<p class="text-sm font-bold text-amber-300 mt-0.5">${[it.option, it.note].filter(Boolean).join(' / ')}</p>` : ''}
+                  </div>
+                  <span class="text-2xl font-black text-amber-400 whitespace-nowrap">×${it.qty}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="flex gap-2">
+            ${isDone
+              ? `<button onclick="updateOrderStatus('${o.id}', 'pending')" class="w-full py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold text-sm">
+                  <i class="fa-solid fa-rotate-left mr-1.5"></i>未完了に戻す
+                </button>`
+              : `
+                ${!isMaking ? `
+                  <button onclick="updateOrderStatus('${o.id}', 'making')" class="flex-1 py-3.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-sm shadow active:scale-95 transition">
+                    <i class="fa-solid fa-fire-burner mr-1"></i>作成開始
+                  </button>
+                ` : ''}
+                <button onclick="updateOrderStatus('${o.id}', 'completed')" class="flex-1 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base shadow active:scale-95 transition">
+                  <i class="fa-solid fa-check mr-1"></i>配膳完了
+                </button>
+              `
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    async function updateOrderStatus(orderId, newStatus) {
+      const payload = { type: 'update_status', orderId, status: newStatus, completedAt: Date.now() };
+      applyEvent(payload, false);
+      try {
+        await broadcastEvent(payload);
+        if (newStatus === 'completed') showToast('配膳完了にしました！');
+      } catch (e) {}
+    }
+
+    async function addTestOrder() {
+      const samples = [
+        { role: 'スポンサー', name: '山下', items: [{ name: 'レモンサワー', option: '濃ゆめ', note: '', qty: 1 }, { name: '生ビール', option: '泡少なめ', note: '', qty: 1 }] },
+        { role: 'スタッフ', name: '大津', items: [{ name: '生ビール', option: '', note: '', qty: 1 }] },
+        { role: 'スポンサー', name: '吉村', items: [{ name: '焼酎', option: 'お湯割り', note: '', qty: 1 }] },
+        { role: '選手', name: '佐藤', items: [{ name: 'ハイボール', option: '', note: '氷少なめ', qty: 2 }, { name: 'ウーロン茶', option: '', note: '', qty: 1 }] }
+      ];
+      const pick = samples[Math.floor(Math.random() * samples.length)];
+      const orderObj = { id: 'ord_' + Date.now(), ...pick, clientId: 'demo', status: 'pending', createdAt: Date.now() };
+      await broadcastEvent({ type: 'new_order', order: orderObj });
+    }
+
+    function renderQRCodes() {
+      const grid = document.getElementById('qr-grid');
+      if (!grid) return;
+      const inputEl = document.getElementById('qr-base-url-input');
+      const baseUrl = (inputEl && inputEl.value.trim()) || window.location.href.split('?')[0];
+      grid.innerHTML = '';
+
+      const card = document.createElement('div');
+      card.className = 'qr-print-card col-span-full bg-slate-800 border border-slate-700 rounded-2xl p-6 flex flex-col items-center text-center gap-4 shadow-lg';
+      card.innerHTML = `
+        <div class="space-y-1">
+          <span class="text-xs font-bold text-amber-400 tracking-wider">2026.12.19 納会 / 日本橋天丼一心</span>
+          <h3 class="text-2xl font-black">薩摩ライジング<br>ドリンク注文 QRコード</h3>
+        </div>
+        <div id="qr-canvas-main" class="bg-white p-4 rounded-2xl shadow-md"></div>
+        <p class="text-sm font-bold opacity-85">スマホのカメラで読み取って<br>お名前・区分を登録しご注文ください</p>
+        <p class="text-[10px] opacity-50 break-all max-w-xs">${baseUrl}</p>
+      `;
+      grid.appendChild(card);
+
+      new QRCode(document.getElementById('qr-canvas-main'), {
+        text: baseUrl,
+        width: 220,
+        height: 220,
+        colorDark: '#0f172a',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.H
+      });
+    }
+
+    function renderAdminMenu() {
+      document.getElementById('admin-menu-list').innerHTML = menuItems.map(item => `
+        <div class="bg-slate-800 border border-slate-700 rounded-xl p-3.5 flex items-center justify-between gap-3">
+          <div>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-700 text-slate-300">${item.category}</span>
+            <p class="text-base font-bold text-white mt-0.5 ${item.soldOut ? 'line-through text-slate-500' : ''}">${item.name}</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="toggleSoldOut('${item.id}')" class="px-3.5 py-2 rounded-xl text-xs font-black border transition ${item.soldOut ? 'bg-red-500/20 text-red-400 border-red-500/40' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'}">
+              ${item.soldOut ? '品切れ中' : '提供中'}
+            </button>
+            <button onclick="deleteMenuItem('${item.id}')" class="text-slate-500 hover:text-red-400 p-2">
+              <i class="fa-solid fa-trash"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function toggleSoldOut(id) {
+      const item = menuItems.find(m => m.id === id);
+      if (!item) return;
+      const next = !item.soldOut;
+      const payload = { type: 'toggle_soldout', id, soldOut: next };
+      applyEvent(payload, false);
+      try { await broadcastEvent(payload); } catch (e) {}
+      showToast(`${item.name} を${next ? '売り切れ' : '提供中'}にしました`);
+    }
+
+    async function addMenuItem() {
+      const name = document.getElementById('new-menu-name').value.trim();
+      const cat = document.getElementById('new-menu-cat').value;
+      if (!name) return;
+      const newItem = {
+        id: 'm_' + Date.now(),
+        name,
+        category: cat,
+        options: cat === '焼酎・梅酒' ? ['ロック', '水割り', 'お湯割り', 'ソーダ割り'] : ['通常', '氷少なめ'],
+        soldOut: false
+      };
+      document.getElementById('new-menu-name').value = '';
+      const payload = { type: 'add_menu', item: newItem };
+      applyEvent(payload, false);
+      try { await broadcastEvent(payload); } catch (e) {}
+      showToast(`${name} をメニューに追加しました`);
+    }
+
+    async function deleteMenuItem(id) {
+      const payload = { type: 'delete_menu', id };
+      applyEvent(payload, false);
+      try { await broadcastEvent(payload); } catch (e) {}
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
